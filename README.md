@@ -5,7 +5,9 @@
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20egui-orange.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](#license)
 
-<img width="407" height="367" alt="image" src="https://github.com/user-attachments/assets/dca00362-cfdd-4862-a0e4-51d7cf84d658" />
+<center><img width="407" height="367" alt="image" src="https://github.com/user-attachments/assets/dca00362-cfdd-4862-a0e4-51d7cf84d658" /></center>
+
+
 
 
 
