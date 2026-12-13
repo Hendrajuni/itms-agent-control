@@ -5,6 +5,10 @@
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20egui-orange.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](#license)
 
+<img width="807" height="667" alt="image" src="https://github.com/user-attachments/assets/dca00362-cfdd-4862-a0e4-51d7cf84d658" />
+
+
+
 A lightweight, portable, native Windows x64 GUI (**All-in-One IT Operations Tool**) for deploying, managing, updating, and diagnosing the **ITMS Endpoint Telemetry Agent** (`ITMSAgentService`) — part of the **[NafiStack IT Management Suite](https://www.naficore.web.id/produk/nafistack/)**.
 
 Built in pure Rust (`eframe`/`egui`), the standalone executable is **~4.6 MB** with zero WebView2, .NET, or Node.js runtime dependencies, and is designed to be **100% Multi-Client Zero Hardcode** (no hardcoded domains, API keys, or credentials).
