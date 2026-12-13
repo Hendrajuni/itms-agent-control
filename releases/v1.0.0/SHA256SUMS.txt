@@ -1,0 +1,3 @@
+7a4ec9e038c9b6b5c9384f5dbf162e1226378cb182d4255ce8162ecb0fc51c7f  itms-agent-control.exe
+7a4ec9e038c9b6b5c9384f5dbf162e1226378cb182d4255ce8162ecb0fc51c7f  itms-agent-control-v1.0.0-windows-x64.exe
+09080c07d62d9bb3585b34c862871e18782da976212aa846dddad62da46a58b3  itms-agent-control-v1.0.0-windows-x64.zip
