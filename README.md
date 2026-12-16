@@ -5,6 +5,8 @@
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20egui-orange.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](#license)
 
+<center><img width="407" height="367" alt="Nafistack Agent Control" src="https://github.com/user-attachments/assets/dca00362-cfdd-4862-a0e4-51d7cf84d658" /></center>
+
 A lightweight, portable, **Universal Windows 32-bit (`i686`)** native GUI (**All-in-One IT Operations Tool**) for deploying, managing, updating, and diagnosing **Nafistack ITMS Pro** endpoints (`ITMSAgentService`, `Nafistack Agent Tray`, and `RustDesk`) — part of the **[Nafistack IT Management Suite](https://www.naficore.web.id/produk/nafistack/)** by **Naficore**.
 
 Built in pure Rust (`eframe 0.31` / `egui`) with **OpenGL (`glow`) + DirectX 12 / WARP software fallback (`wgpu`)**, a single **~6.3 MB** portable binary runs reliably on **Windows 10/11 32-bit and 64-bit** — including low-spec PCs and VMs without hardware GPU drivers — with zero WebView2, .NET, or Node.js dependencies, and **100% Multi-Client Zero Hardcode**.
