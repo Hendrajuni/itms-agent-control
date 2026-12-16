@@ -1,16 +1,19 @@
 use crate::config::{
     resolve_agent_toml_path, save_agent_toml, AgentTomlSettings, DEFAULT_AGENT_TOML_PATH,
-    DEFAULT_DAEMON_EXE_PATH, ITMS_DATA_DIR,
+    DEFAULT_DAEMON_EXE_PATH, DEFAULT_TRAY_EXE_PATH, ITMS_DATA_DIR,
 };
 use crate::ipc::{send_pipe_request, AgentControlStatus, ControlRequest};
 use crate::logs::{collect_diagnostics, read_latest_logs, DiagnosticsInfo, LogsSnapshot};
 use crate::network::{
-    download_and_install_rustdesk, download_latest_agent_to_staging, test_connection,
+    download_and_install_rustdesk, download_and_install_tray, download_latest_agent_to_staging,
+    test_connection,
 };
 use crate::system::{
-    build_offline_status, detect_install_exe_from_scm, detect_rustdesk_status,
+    build_offline_status, cleanup_tray_helper, detect_install_exe_from_scm,
+    detect_rustdesk_status, detect_tray_status, launch_tray_non_elevated,
     register_and_start_service, replace_daemon_binary, start_service_local,
-    uninstall_service_local, wait_until_service_stopped, RustDeskStatus, MAINTENANCE_LOCK_PATH,
+    uninstall_service_local, wait_until_service_stopped, RustDeskStatus, TrayStatus,
+    MAINTENANCE_LOCK_PATH,
 };
 use eframe::egui;
 use std::fs;
@@ -36,10 +39,12 @@ pub enum TaskResult {
         offline_mode: bool,
         status: Option<AgentControlStatus>,
         rustdesk: Option<RustDeskStatus>,
+        tray: Option<TrayStatus>,
     },
     StatusRefreshed {
         status: AgentControlStatus,
         rustdesk: RustDeskStatus,
+        tray: TrayStatus,
         offline_mode: bool,
         message: String,
     },
@@ -48,6 +53,7 @@ pub enum TaskResult {
         message: String,
         status: Option<AgentControlStatus>,
         rustdesk: Option<RustDeskStatus>,
+        tray: Option<TrayStatus>,
         offline_mode: Option<bool>,
         uninstalled: bool,
     },
@@ -55,6 +61,11 @@ pub enum TaskResult {
         ok: bool,
         message: String,
         rustdesk: RustDeskStatus,
+    },
+    TrayInstallDone {
+        ok: bool,
+        message: String,
+        tray: TrayStatus,
     },
     SettingsSaved {
         ok: bool,
@@ -82,28 +93,39 @@ pub fn spawn_test_connection(
     tx: Sender<TaskResult>,
     server_url: String,
     agent_key: String,
+    os_arch: String,
 ) {
-    spawn_bg(ctx, tx, move || match test_connection(&server_url, &agent_key) {
-        Ok(rel) => {
-            let ver = rel
-                .version
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "(no release yet)".to_string());
-            let msg = if rel.has_release {
-                format!("Connection successful! Latest server release: v{}", ver)
-            } else {
-                "HTTPS connection & Agent Key valid (no binary release published yet).".to_string()
-            };
-            TaskResult::TestConnection {
-                ok: true,
-                message: msg,
+    spawn_bg(
+        ctx,
+        tx,
+        move || match test_connection(&server_url, &agent_key, &os_arch) {
+            Ok(rel) => {
+                let ver = rel
+                    .version
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| "(no release yet)".to_string());
+                let msg = if rel.has_release {
+                    format!(
+                        "Connection successful! Latest server release ({}): v{}",
+                        os_arch, ver
+                    )
+                } else {
+                    format!(
+                        "HTTPS connection & Agent Key valid (no {} binary release published yet).",
+                        os_arch
+                    )
+                };
+                TaskResult::TestConnection {
+                    ok: true,
+                    message: msg,
+                }
             }
-        }
-        Err(e) => TaskResult::TestConnection {
-            ok: false,
-            message: e,
+            Err(e) => TaskResult::TestConnection {
+                ok: false,
+                message: e,
+            },
         },
-    });
+    );
 }
 
 pub fn spawn_install_online(
@@ -111,7 +133,10 @@ pub fn spawn_install_online(
     tx: Sender<TaskResult>,
     server_url: String,
     agent_key: String,
+    os_arch: String,
+    is_64bit_os: bool,
     install_rustdesk: bool,
+    install_tray: bool,
 ) {
     spawn_bg(ctx, tx, move || {
         let settings = AgentTomlSettings {
@@ -139,6 +164,7 @@ pub fn spawn_install_online(
         let (version, staging_exe) = match download_latest_agent_to_staging(
             &server_url,
             &agent_key,
+            &os_arch,
             Path::new(ITMS_DATA_DIR),
         ) {
             Ok(v) => v,
@@ -171,15 +197,24 @@ pub fn spawn_install_online(
         }
 
         let mut summary = format!(
-            "Online installation succeeded! ITMS Agent v{} installed & service running.",
-            version
+            "Online installation succeeded! ITMS Agent v{} ({}) installed & service running.",
+            version, os_arch
         );
 
         if install_rustdesk {
-            match download_and_install_rustdesk(&server_url, &agent_key) {
-                Ok(_) => summary.push_str(" RustDesk Client installed successfully."),
+            match download_and_install_rustdesk(&server_url, &agent_key, &os_arch) {
+                Ok(_) => summary.push_str(" RustDesk Client installed."),
                 Err(e) => {
                     summary.push_str(&format!(" (RustDesk warning: {})", e));
+                }
+            }
+        }
+
+        if install_tray {
+            match download_and_install_tray(&server_url, &agent_key, is_64bit_os) {
+                Ok(_) => summary.push_str(" Nafistack Agent Tray installed & launched."),
+                Err(e) => {
+                    summary.push_str(&format!(" (Agent Tray warning: {})", e));
                 }
             }
         }
@@ -192,13 +227,17 @@ pub fn spawn_install_online(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_install_offline(
     ctx: egui::Context,
     tx: Sender<TaskResult>,
     local_exe: PathBuf,
     server_url: String,
     agent_key: String,
+    os_arch: String,
+    is_64bit_os: bool,
     install_rustdesk: bool,
+    install_tray: bool,
 ) {
     spawn_bg(ctx, tx, move || {
         let settings = AgentTomlSettings {
@@ -244,9 +283,16 @@ pub fn spawn_install_offline(
             "Offline installation succeeded! ITMSAgentService registered & running.".to_string();
 
         if install_rustdesk {
-            match download_and_install_rustdesk(&server_url, &agent_key) {
-                Ok(_) => summary.push_str(" RustDesk Client installed successfully."),
+            match download_and_install_rustdesk(&server_url, &agent_key, &os_arch) {
+                Ok(_) => summary.push_str(" RustDesk Client installed."),
                 Err(e) => summary.push_str(&format!(" (RustDesk warning: {})", e)),
+            }
+        }
+
+        if install_tray {
+            match download_and_install_tray(&server_url, &agent_key, is_64bit_os) {
+                Ok(_) => summary.push_str(" Nafistack Agent Tray installed & launched."),
+                Err(e) => summary.push_str(&format!(" (Agent Tray warning: {})", e)),
             }
         }
 
@@ -270,6 +316,7 @@ pub fn spawn_login(ctx: egui::Context, tx: Sender<TaskResult>, password: String)
                 if resp.ok {
                     let status = resp.status.unwrap_or_else(build_offline_status);
                     let rustdesk = detect_rustdesk_status();
+                    let tray = detect_tray_status();
                     TaskResult::LoginDone {
                         ok: true,
                         message: "Connected to ITMSAgentService via Named Pipe.".to_string(),
@@ -277,6 +324,7 @@ pub fn spawn_login(ctx: egui::Context, tx: Sender<TaskResult>, password: String)
                         offline_mode: false,
                         status: Some(status),
                         rustdesk: Some(rustdesk),
+                        tray: Some(tray),
                     }
                 } else {
                     TaskResult::LoginDone {
@@ -286,6 +334,7 @@ pub fn spawn_login(ctx: egui::Context, tx: Sender<TaskResult>, password: String)
                         offline_mode: false,
                         status: None,
                         rustdesk: None,
+                        tray: None,
                     }
                 }
             }
@@ -293,6 +342,7 @@ pub fn spawn_login(ctx: egui::Context, tx: Sender<TaskResult>, password: String)
                 if Path::new(MAINTENANCE_LOCK_PATH).exists() {
                     let status = build_offline_status();
                     let rustdesk = detect_rustdesk_status();
+                    let tray = detect_tray_status();
                     TaskResult::LoginDone {
                         ok: true,
                         message: "Offline Maintenance Mode (Service Stopped). Click 'Start & Re-Lock Protection' to resume.".to_string(),
@@ -300,6 +350,7 @@ pub fn spawn_login(ctx: egui::Context, tx: Sender<TaskResult>, password: String)
                         offline_mode: true,
                         status: Some(status),
                         rustdesk: Some(rustdesk),
+                        tray: Some(tray),
                     }
                 } else {
                     TaskResult::LoginDone {
@@ -309,6 +360,7 @@ pub fn spawn_login(ctx: egui::Context, tx: Sender<TaskResult>, password: String)
                         offline_mode: false,
                         status: None,
                         rustdesk: None,
+                        tray: None,
                     }
                 }
             }
@@ -323,16 +375,19 @@ pub fn spawn_refresh_status(ctx: egui::Context, tx: Sender<TaskResult>, password
             password,
         };
         let rustdesk = detect_rustdesk_status();
+        let tray = detect_tray_status();
         match send_pipe_request(&req) {
             Ok(resp) if resp.ok => TaskResult::StatusRefreshed {
                 status: resp.status.unwrap_or_else(build_offline_status),
                 rustdesk,
+                tray,
                 offline_mode: false,
                 message: "Status refreshed (Live Named Pipe).".to_string(),
             },
             _ => TaskResult::StatusRefreshed {
                 status: build_offline_status(),
                 rustdesk,
+                tray,
                 offline_mode: true,
                 message: "Status refreshed (Service Offline / Stopped).".to_string(),
             },
@@ -361,17 +416,21 @@ pub fn spawn_ipc_action(
                         message: resp.message,
                         status: Some(build_offline_status()),
                         rustdesk: Some(detect_rustdesk_status()),
+                        tray: Some(detect_tray_status()),
                         offline_mode: Some(true),
                         uninstalled: false,
                     };
                 }
                 if action == "uninstall" && resp.ok {
+                    // Clean up Nafistack Agent Tray (kill process, remove HKLM/HKCU Run keys, delete exe)
+                    cleanup_tray_helper();
                     std::thread::sleep(Duration::from_secs(2));
                     return TaskResult::ActionDone {
                         ok: true,
-                        message: resp.message,
+                        message: format!("{} (Agent Tray helper removed)", resp.message),
                         status: Some(build_offline_status()),
                         rustdesk: Some(detect_rustdesk_status()),
+                        tray: Some(detect_tray_status()),
                         offline_mode: Some(true),
                         uninstalled: true,
                     };
@@ -381,6 +440,7 @@ pub fn spawn_ipc_action(
                     message: resp.message,
                     status: resp.status,
                     rustdesk: Some(detect_rustdesk_status()),
+                    tray: Some(detect_tray_status()),
                     offline_mode: Some(false),
                     uninstalled: false,
                 }
@@ -402,6 +462,7 @@ pub fn spawn_ipc_action(
                             message: "Service started & Enterprise protection (SDDL + Watchdog) re-locked.".to_string(),
                             status: Some(st),
                             rustdesk: Some(detect_rustdesk_status()),
+                            tray: Some(detect_tray_status()),
                             offline_mode: Some(offline),
                             uninstalled: false,
                         }
@@ -411,6 +472,7 @@ pub fn spawn_ipc_action(
                         message: e,
                         status: Some(build_offline_status()),
                         rustdesk: None,
+                        tray: Some(detect_tray_status()),
                         offline_mode: Some(true),
                         uninstalled: false,
                     },
@@ -418,9 +480,10 @@ pub fn spawn_ipc_action(
                 "uninstall" => match uninstall_service_local() {
                     Ok(()) => TaskResult::ActionDone {
                         ok: true,
-                        message: "Authorized Uninstall completed: Watchdog & Windows Service removed.".to_string(),
+                        message: "Authorized Uninstall completed: Watchdog, Windows Service & Agent Tray removed.".to_string(),
                         status: Some(build_offline_status()),
                         rustdesk: None,
+                        tray: Some(detect_tray_status()),
                         offline_mode: Some(true),
                         uninstalled: true,
                     },
@@ -429,6 +492,7 @@ pub fn spawn_ipc_action(
                         message: e,
                         status: Some(build_offline_status()),
                         rustdesk: None,
+                        tray: Some(detect_tray_status()),
                         offline_mode: Some(true),
                         uninstalled: false,
                     },
@@ -438,6 +502,7 @@ pub fn spawn_ipc_action(
                     message: "Service is stopped (Named Pipe inactive). Use 'Start & Re-Lock Protection' first.".to_string(),
                     status: Some(build_offline_status()),
                     rustdesk: None,
+                    tray: Some(detect_tray_status()),
                     offline_mode: Some(true),
                     uninstalled: false,
                 },
@@ -447,8 +512,13 @@ pub fn spawn_ipc_action(
 }
 
 /// Triggers OTA update via IPC `force_update`; if the installed daemon does not yet support
-/// `force_update`, falls back cleanly to: stop_maintenance -> download latest-release + SHA-256 -> swap -> start_relock.
-pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: String) {
+/// `force_update`, falls back cleanly to: stop_maintenance -> download latest-release?arch=<os_arch> + SHA-256 -> swap -> start_relock.
+pub fn spawn_ota_update(
+    ctx: egui::Context,
+    tx: Sender<TaskResult>,
+    password: String,
+    os_arch: String,
+) {
     spawn_bg(ctx, tx, move || {
         let req = ControlRequest {
             action: "force_update".to_string(),
@@ -461,11 +531,11 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
                     message: resp.message,
                     status: resp.status,
                     rustdesk: Some(detect_rustdesk_status()),
+                    tray: Some(detect_tray_status()),
                     offline_mode: Some(false),
                     uninstalled: false,
                 };
             }
-            // If failure was NOT "unknown action", surface the server/auth error directly
             let lower = resp.message.to_lowercase();
             if !lower.contains("tidak dikenal") && !lower.contains("unknown") {
                 return TaskResult::ActionDone {
@@ -473,6 +543,7 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
                     message: resp.message,
                     status: resp.status,
                     rustdesk: None,
+                    tray: None,
                     offline_mode: None,
                     uninstalled: false,
                 };
@@ -493,6 +564,7 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
                     message: format!("OTA fallback failed to read {}: {}", toml_path.display(), e),
                     status: None,
                     rustdesk: None,
+                    tray: None,
                     offline_mode: None,
                     uninstalled: false,
                 }
@@ -502,6 +574,7 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
         let (version, staging_exe) = match download_latest_agent_to_staging(
             &cfg.server_url,
             &cfg.agent_key,
+            &os_arch,
             Path::new(ITMS_DATA_DIR),
         ) {
             Ok(v) => v,
@@ -511,13 +584,13 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
                     message: format!("OTA fallback failed to download latest release: {}", e),
                     status: None,
                     rustdesk: None,
+                    tray: None,
                     offline_mode: None,
                     uninstalled: false,
                 }
             }
         };
 
-        // Stop service cleanly via IPC maintenance mode
         let _ = send_pipe_request(&ControlRequest {
             action: "stop_maintenance".to_string(),
             password: password.clone(),
@@ -532,6 +605,7 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
                 message: format!("OTA fallback failed to replace binary: {}", e),
                 status: Some(build_offline_status()),
                 rustdesk: None,
+                tray: None,
                 offline_mode: Some(true),
                 uninstalled: false,
             };
@@ -541,9 +615,13 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
         if let Err(e) = start_service_local() {
             return TaskResult::ActionDone {
                 ok: false,
-                message: format!("Binary updated to v{}, but failed to start service: {}", version, e),
+                message: format!(
+                    "Binary updated to v{}, but failed to start service: {}",
+                    version, e
+                ),
                 status: Some(build_offline_status()),
                 rustdesk: None,
+                tray: None,
                 offline_mode: Some(true),
                 uninstalled: false,
             };
@@ -561,11 +639,12 @@ pub fn spawn_ota_update(ctx: egui::Context, tx: Sender<TaskResult>, password: St
         TaskResult::ActionDone {
             ok: true,
             message: format!(
-                "OTA Update completed (safe fallback)! Agent updated to v{} & service running.",
-                version
+                "OTA Update completed (safe fallback)! Agent updated to v{} ({}) & service running.",
+                version, os_arch
             ),
             status: Some(st),
             rustdesk: Some(detect_rustdesk_status()),
+            tray: Some(detect_tray_status()),
             offline_mode: Some(offline),
             uninstalled: false,
         }
@@ -596,6 +675,7 @@ pub fn spawn_manual_update(
                 message: e,
                 status: Some(build_offline_status()),
                 rustdesk: None,
+                tray: None,
                 offline_mode: Some(true),
                 uninstalled: false,
             };
@@ -607,6 +687,7 @@ pub fn spawn_manual_update(
                 message: format!("Binary replaced, but failed to start service: {}", e),
                 status: Some(build_offline_status()),
                 rustdesk: None,
+                tray: None,
                 offline_mode: Some(true),
                 uninstalled: false,
             };
@@ -634,20 +715,21 @@ pub fn spawn_manual_update(
             ),
             status: Some(st),
             rustdesk: Some(detect_rustdesk_status()),
+            tray: Some(detect_tray_status()),
             offline_mode: Some(offline),
             uninstalled: false,
         }
     });
 }
 
-/// Installs RustDesk via IPC `install_rustdesk` or falls back to direct download + `--silent-install`.
+/// Installs RustDesk via IPC `install_rustdesk` or falls back to direct multi-arch download + `--silent-install`.
 pub fn spawn_install_rustdesk_contextual(
     ctx: egui::Context,
     tx: Sender<TaskResult>,
     password: String,
+    os_arch: String,
 ) {
     spawn_bg(ctx, tx, move || {
-        // Try IPC first
         if let Ok(resp) = send_pipe_request(&ControlRequest {
             action: "install_rustdesk".to_string(),
             password,
@@ -661,7 +743,6 @@ pub fn spawn_install_rustdesk_contextual(
             }
         }
 
-        // Fallback: read server config from agent.toml and install directly
         let exe_opt = detect_install_exe_from_scm();
         let toml_path = resolve_agent_toml_path(exe_opt.as_deref());
         let cfg = match crate::config::load_agent_toml(&toml_path) {
@@ -675,7 +756,7 @@ pub fn spawn_install_rustdesk_contextual(
             }
         };
 
-        match download_and_install_rustdesk(&cfg.server_url, &cfg.agent_key) {
+        match download_and_install_rustdesk(&cfg.server_url, &cfg.agent_key, &os_arch) {
             Ok(msg) => TaskResult::RustDeskInstallDone {
                 ok: true,
                 message: msg,
@@ -685,6 +766,74 @@ pub fn spawn_install_rustdesk_contextual(
                 ok: false,
                 message: e,
                 rustdesk: detect_rustdesk_status(),
+            },
+        }
+    });
+}
+
+/// Downloads & installs Nafistack Agent Tray from `tray-latest-release`, registers HKLM autostart,
+/// and launches it non-elevated.
+pub fn spawn_install_tray_contextual(
+    ctx: egui::Context,
+    tx: Sender<TaskResult>,
+    is_64bit_os: bool,
+) {
+    spawn_bg(ctx, tx, move || {
+        let exe_opt = detect_install_exe_from_scm();
+        let toml_path = resolve_agent_toml_path(exe_opt.as_deref());
+        let cfg = match crate::config::load_agent_toml(&toml_path) {
+            Ok(c) => c,
+            Err(e) => {
+                return TaskResult::TrayInstallDone {
+                    ok: false,
+                    message: format!("Failed to read server config for Agent Tray: {}", e),
+                    tray: detect_tray_status(),
+                }
+            }
+        };
+
+        match download_and_install_tray(&cfg.server_url, &cfg.agent_key, is_64bit_os) {
+            Ok(msg) => {
+                std::thread::sleep(Duration::from_millis(600));
+                TaskResult::TrayInstallDone {
+                    ok: true,
+                    message: msg,
+                    tray: detect_tray_status(),
+                }
+            }
+            Err(e) => TaskResult::TrayInstallDone {
+                ok: false,
+                message: e,
+                tray: detect_tray_status(),
+            },
+        }
+    });
+}
+
+/// Starts an already-installed `C:\ProgramData\ITMS\itms-agent-tray.exe` non-elevated.
+pub fn spawn_start_tray_contextual(ctx: egui::Context, tx: Sender<TaskResult>) {
+    spawn_bg(ctx, tx, move || {
+        let tray_path = Path::new(DEFAULT_TRAY_EXE_PATH);
+        if !tray_path.exists() {
+            return TaskResult::TrayInstallDone {
+                ok: false,
+                message: format!("Agent Tray executable not found at {}", tray_path.display()),
+                tray: detect_tray_status(),
+            };
+        }
+        match launch_tray_non_elevated(tray_path) {
+            Ok(()) => {
+                std::thread::sleep(Duration::from_millis(600));
+                TaskResult::TrayInstallDone {
+                    ok: true,
+                    message: "Nafistack Agent Tray launched (non-elevated).".to_string(),
+                    tray: detect_tray_status(),
+                }
+            }
+            Err(e) => TaskResult::TrayInstallDone {
+                ok: false,
+                message: format!("Failed to start Agent Tray: {}", e),
+                tray: detect_tray_status(),
             },
         }
     });
@@ -727,7 +876,6 @@ pub fn spawn_save_settings_and_restart(
                 ),
             },
             Err(_) => {
-                // Service might be stopped; try local start
                 let _ = start_service_local();
                 TaskResult::SettingsSaved {
                     ok: true,

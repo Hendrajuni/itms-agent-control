@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 pub const ITMS_DATA_DIR: &str = r"C:\ProgramData\ITMS";
 pub const DEFAULT_AGENT_TOML_PATH: &str = r"C:\ProgramData\ITMS\agent.toml";
 pub const DEFAULT_DAEMON_EXE_PATH: &str = r"C:\ProgramData\ITMS\itms-agents-daemon.exe";
+pub const DEFAULT_TRAY_EXE_PATH: &str = r"C:\ProgramData\ITMS\itms-agent-tray.exe";
 pub const TELEMETRY_PUSH_SUFFIX: &str = "/network/api/telemetry/push/";
 pub const LATEST_RELEASE_SUFFIX: &str = "/network/api/agent/latest-release/";
 pub const RUSTDESK_INSTALLER_SUFFIX: &str = "/network/api/remote-support/rustdesk-installer/";
+pub const TRAY_LATEST_RELEASE_SUFFIX: &str = "/network/api/agent/tray-latest-release/";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupToken {
@@ -105,16 +107,37 @@ pub fn normalize_telemetry_url(raw_url: &str) -> Result<String, String> {
     Ok(format!("{}{}", base, TELEMETRY_PUSH_SUFFIX))
 }
 
-/// Builds `<base_url>/network/api/agent/latest-release/`.
-pub fn build_latest_release_url(raw_url: &str) -> Result<String, String> {
-    let base = extract_base_url(raw_url)?;
-    Ok(format!("{}{}", base, LATEST_RELEASE_SUFFIX))
+/// Normalizes an architecture parameter to `"x86_64"` or `"x86"`.
+pub fn normalize_arch_param(arch: &str) -> &'static str {
+    let lower = arch.trim().to_lowercase();
+    if lower == "x86" || lower == "i686" || lower == "32" || lower == "win32" {
+        "x86"
+    } else {
+        "x86_64"
+    }
 }
 
-/// Builds `<base_url>/network/api/remote-support/rustdesk-installer/`.
-pub fn build_rustdesk_installer_url(raw_url: &str) -> Result<String, String> {
+/// Builds `<base_url>/network/api/agent/latest-release/?arch=<os_arch>`.
+pub fn build_latest_release_url(raw_url: &str, os_arch: &str) -> Result<String, String> {
     let base = extract_base_url(raw_url)?;
-    Ok(format!("{}{}", base, RUSTDESK_INSTALLER_SUFFIX))
+    let arch = normalize_arch_param(os_arch);
+    Ok(format!("{}{}?arch={}", base, LATEST_RELEASE_SUFFIX, arch))
+}
+
+/// Builds `<base_url>/network/api/remote-support/rustdesk-installer/?arch=<os_arch>`.
+pub fn build_rustdesk_installer_url(raw_url: &str, os_arch: &str) -> Result<String, String> {
+    let base = extract_base_url(raw_url)?;
+    let arch = normalize_arch_param(os_arch);
+    Ok(format!(
+        "{}{}?arch={}",
+        base, RUSTDESK_INSTALLER_SUFFIX, arch
+    ))
+}
+
+/// Builds `<base_url>/network/api/agent/tray-latest-release/`.
+pub fn build_tray_latest_release_url(raw_url: &str) -> Result<String, String> {
+    let base = extract_base_url(raw_url)?;
+    Ok(format!("{}{}", base, TRAY_LATEST_RELEASE_SUFFIX))
 }
 
 /// Resolves a potentially relative `download_url` against `server_url` origin.
@@ -380,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn test_url_normalization_and_endpoints() {
+    fn test_url_normalization_and_multi_arch_endpoints() {
         assert_eq!(
             normalize_telemetry_url("https://itms.domainklien.com").unwrap(),
             "https://itms.domainklien.com/network/api/telemetry/push/"
@@ -395,20 +418,36 @@ mod tests {
             "https://itms.domainklien.com/network/api/telemetry/push/"
         );
         assert_eq!(
-            build_latest_release_url("https://itms.domainklien.com/network/api/telemetry/push/")
-                .unwrap(),
-            "https://itms.domainklien.com/network/api/agent/latest-release/"
+            build_latest_release_url(
+                "https://itms.domainklien.com/network/api/telemetry/push/",
+                "x86_64"
+            )
+            .unwrap(),
+            "https://itms.domainklien.com/network/api/agent/latest-release/?arch=x86_64"
         );
         assert_eq!(
-            build_rustdesk_installer_url("https://itms.domainklien.com").unwrap(),
-            "https://itms.domainklien.com/network/api/remote-support/rustdesk-installer/"
+            build_latest_release_url("https://itms.domainklien.com", "x86").unwrap(),
+            "https://itms.domainklien.com/network/api/agent/latest-release/?arch=x86"
+        );
+        assert_eq!(
+            build_rustdesk_installer_url("https://itms.domainklien.com", "x86_64").unwrap(),
+            "https://itms.domainklien.com/network/api/remote-support/rustdesk-installer/?arch=x86_64"
+        );
+        assert_eq!(
+            build_rustdesk_installer_url("https://itms.domainklien.com", "x86").unwrap(),
+            "https://itms.domainklien.com/network/api/remote-support/rustdesk-installer/?arch=x86"
+        );
+        assert_eq!(
+            build_tray_latest_release_url("https://itms.domainklien.com/network/api/telemetry/push/")
+                .unwrap(),
+            "https://itms.domainklien.com/network/api/agent/tray-latest-release/"
         );
         assert_eq!(
             resolve_download_url(
                 "https://itms.domainklien.com/network/api/telemetry/push/",
-                "/network/api/agent/download/1.0.0/"
+                "/network/api/agent/tray-download/1.0.0/"
             ),
-            "https://itms.domainklien.com/network/api/agent/download/1.0.0/"
+            "https://itms.domainklien.com/network/api/agent/tray-download/1.0.0/"
         );
     }
 
@@ -440,12 +479,8 @@ override_hostname = "LAB-PC-01"
         assert_eq!(parsed.flusher_interval_secs, 30);
         assert_eq!(parsed.log_level, "debug");
 
-        // Ensure preserved keys remain intact
         let tbl: toml::Table = out.parse().unwrap();
-        assert_eq!(
-            tbl["server"]["batch_size"].as_integer(),
-            Some(250)
-        );
+        assert_eq!(tbl["server"]["batch_size"].as_integer(), Some(250));
         assert_eq!(
             tbl["device"]["override_hostname"].as_str(),
             Some("LAB-PC-01")

@@ -1,9 +1,9 @@
 [package]
 name = "itms-agent-control"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
-authors = ["ITMS Engineering Team"]
-description = "ITMS Endpoint Agent — Portable All-in-One IT Operations Control Tool (Windows x64)"
+authors = ["Naficore Engineering Team"]
+description = "Nafistack ITMS Pro — Portable All-in-One IT Operations Control Tool (Windows Universal 32-bit)"
 
 [[bin]]
 name = "itms-agent-control"
@@ -11,7 +11,13 @@ path = "src/main.rs"
 
 [dependencies]
 # Native lightweight Windows GUI (zero WebView2 / NodeJS)
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow"] }
+# Both `glow` (OpenGL) and `wgpu` (DirectX 12 / WARP software fallback) are enabled so the tool
+# runs reliably even on 32-bit VMs or PCs with Microsoft Basic Display Adapter (OpenGL 1.1).
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wgpu"] }
+# Explicitly enable `dx12` backend in `wgpu` 24 (which fixes the wgpu 23.0.1 WARP filter bug)
+# so DirectX 12 hardware AND Microsoft Basic Render Driver (WARP) software fallback work on Windows.
+wgpu = { version = "24.0", default-features = false, features = ["dx12", "wgsl"] }
+pollster = "0.4"
 rfd = "0.15"
 
 # Blocking HTTP client with pure-Rust TLS
@@ -23,6 +29,18 @@ serde_json = "1.0"
 toml = "0.8"
 sha2 = "0.10"
 base64 = "0.22"
+
+# Lightweight Win32 FFI bindings (WOW64 detection, Registry, Process Toolhelp, Non-elevated Token, Shell)
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 winres = "0.1"
