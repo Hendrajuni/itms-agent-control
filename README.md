@@ -5,7 +5,9 @@
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20egui-orange.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](#license)
 
-<center><img width="407" height="367" alt="Nafistack Agent Control" src="https://github.com/user-attachments/assets/dca00362-cfdd-4862-a0e4-51d7cf84d658" /></center>
+<p align="center">
+  <img width="620" alt="Nafistack Agent Control v1.1.0" src="./assets/screenshot-v1.1.0.jpg" />
+</p>
 
 A lightweight, portable, **Universal Windows 32-bit (`i686`)** native GUI (**All-in-One IT Operations Tool**) for deploying, managing, updating, and diagnosing **Nafistack ITMS Pro** endpoints (`ITMSAgentService`, `Nafistack Agent Tray`, and `RustDesk`) — part of the **[Nafistack IT Management Suite](https://www.naficore.web.id/produk/nafistack/)** by **Naficore**.
 
