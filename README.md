@@ -1,21 +1,38 @@
 # Nafistack Agent Control
 
-[![Version](https://img.shields.io/badge/version-v1.1.0-blue.svg)](./releases/v1.1.0)
+[![Version](https://img.shields.io/badge/version-v1.3.0-blue.svg)](./releases/v1.3.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2032--bit%20%26%2064--bit-0078D6.svg)](#requirements)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20egui-orange.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](#license)
 
 <p align="center">
-  <img width="620" alt="Nafistack Agent Control v1.1.0" src="./assets/screenshot-v1.1.0.jpg" />
+  <img width="620" alt="Nafistack Agent Control v1.3.0 — Policy & Windows Update Control" src="./assets/screenshot-v1.3.0.jpg" />
+</p>
+
+<p align="center">
+  <img width="620" alt="Nafistack Agent Control v1.1.0 — Control & Status" src="./assets/screenshot-v1.1.0.jpg" />
 </p>
 
 A lightweight, portable, **Universal Windows 32-bit (`i686`)** native GUI (**All-in-One IT Operations Tool**) for deploying, managing, updating, and diagnosing **Nafistack ITMS Pro** endpoints (`ITMSAgentService`, `Nafistack Agent Tray`, and `RustDesk`) — part of the **[Nafistack IT Management Suite](https://www.naficore.web.id/produk/nafistack/)** by **Naficore**.
 
-Built in pure Rust (`eframe 0.31` / `egui`) with **OpenGL (`glow`) + DirectX 12 / WARP software fallback (`wgpu`)**, a single **~6.3 MB** portable binary runs reliably on **Windows 10/11 32-bit and 64-bit** — including low-spec PCs and VMs without hardware GPU drivers — with zero WebView2, .NET, or Node.js dependencies, and **100% Multi-Client Zero Hardcode**.
+Built in pure Rust (`eframe 0.31` / `egui`) with **OpenGL (`glow`) + DirectX 12 / WARP software fallback (`wgpu`)**, a single **~6.4 MB** portable binary runs reliably on **Windows 10/11 32-bit and 64-bit** — including low-spec PCs and VMs without hardware GPU drivers — with zero WebView2, .NET, or Node.js dependencies, and **100% Multi-Client Zero Hardcode**.
 
 > **Main Product:** Looking for the full enterprise IT Management, Asset Tracking, Endpoint Telemetry, and Remote Support platform? Visit **[Nafistack by Naficore](https://www.naficore.web.id/produk/nafistack/)**.
 
 ---
+
+## What's New in v1.3.0
+
+- **Windows Update Control (Sledgehammer / WUMT Mode) in Tab Policy (`[policy]` in `agent.toml`)**:
+  - Extended `[policy]` parser/writer with `windows_update_mode` (`"default"` | `"managed_manual"` | `"full_block"`) and `block_driver_updates` (`true` | `false`), 100% backward-compatible with older `agent.toml` files while preserving all other sections.
+  - Added bilingual (`ID | EN`) **Windows Update Control (Sledgehammer / WUMT Mode)** card between *Enterprise Browser Policy* and *OS & Portable App Lockdown*, aligned 1:1 with `itms-pro` IPAM UI and `itms-agents-daemon v0.8.0` (Single Source of Truth — all Registry/Service enforcement remains in the daemon).
+
+## What's New in v1.2.0
+
+- **Tab 4 — Endpoint Policy Manager (`[policy]` in `agent.toml`)**:
+  - Dedicated bilingual (`ID | EN`) Policy tab in Admin Control Panel so IT staff can selectively manage endpoint rules without manually editing `agent.toml`.
+  - **Enterprise Browser Policy (Chrome, Edge, Firefox)**: Master toggle (`enforce_browser_policy`), granular sub-rules (`block_incognito`, `block_guest_mode`, `block_delete_history`, `block_dns_over_https`, `block_browser_extensions`), and `browser_history_interval_secs` — enabling exceptions such as allowing Incognito mode for specific users.
+  - **OS & Portable App Lockdown (Per-User HKU)**: Toggle `enforce_user_lockdown` and edit `blocked_portable_exes` directly from the GUI, with *Reload File*, *Reset Default*, and *Save & Restart Service* (preserving all other `agent.toml` sections).
 
 ## What's New in v1.1.0
 
@@ -52,26 +69,28 @@ Protected by **Tamper Protection Password** authentication verified directly aga
   - 6 authorized administrative actions: *Stop Service (Maintenance)*, *Restart Service*, *Start & Re-Lock Protection*, *Force OTA Update Now* (multi-arch safe fallback), *Manual Update (.exe)* with `.bak` backup, and *Authorized Uninstall* (also cleans up Agent Tray).
 - **Tab 2 — Settings (`agent.toml`)**
   - Multi-client configuration editor for `Server URL`, `Agent Key` (mask/unmask), `Flusher Interval`, and `Log Level` (`info` / `debug` / `warn`), plus Quick Parse Setup Token, *Test Connection*, and *Save & Restart Service*.
-- **Tab 3 — Logs & Diagnostics**
+- **Tab 3 — Policy (`[policy]`)**
+  - Visual editor for granular Enterprise Browser Policy (`enforce_browser_policy`, `block_incognito`, `block_guest_mode`, `block_delete_history`, `block_dns_over_https`, `block_browser_extensions`, `browser_history_interval_secs`), **Windows Update Control** (`windows_update_mode`: `default` / `managed_manual` / `full_block`, `block_driver_updates`), and Per-User OS & Portable App Lockdown (`enforce_user_lockdown`, `blocked_portable_exes`), with *Reload File*, *Reset Default*, and *Save & Restart Service*.
+- **Tab 4 — Logs & Diagnostics**
   - Monospace tail viewer (last 100 lines from `C:\ProgramData\ITMS\logs\`) with severity highlighting (`ERROR` / `WARN`), auto-scroll to bottom, SQLite buffer & `security.dat` diagnostics, plus *Refresh*, *Copy Logs*, and *Open Folder*.
 
 ---
 
 ## Downloads
 
-Pre-built portable Universal Windows 32-bit binaries and checksums are available in [`releases/v1.1.0/`](./releases/v1.1.0) and [`releases/latest/`](./releases/latest):
+Pre-built portable Universal Windows 32-bit binaries and checksums are available in [`releases/v1.3.0/`](./releases/v1.3.0) and [`releases/latest/`](./releases/latest):
 
-- `releases/v1.1.0/itms-agent-control-v1.1.0-windows-x86.exe` — Universal Windows 32-bit & 64-bit portable executable
+- `releases/v1.3.0/itms-agent-control-v1.3.0-windows-x86.exe` — Universal Windows 32-bit & 64-bit portable executable
 - `releases/latest/itms-agent-control.exe` — Latest portable executable
-- `releases/v1.1.0/SHA256SUMS.txt` — Cryptographic SHA-256 verification checksum
+- `releases/v1.3.0/SHA256SUMS.txt` — Cryptographic SHA-256 verification checksum
 
 ### Verify Binary Integrity
 
 ```powershell
-Get-FileHash .\releases\v1.1.0\itms-agent-control-v1.1.0-windows-x86.exe -Algorithm SHA256
+Get-FileHash .\releases\v1.3.0\itms-agent-control-v1.3.0-windows-x86.exe -Algorithm SHA256
 ```
 
-Compare the output against [`releases/v1.1.0/SHA256SUMS.txt`](./releases/v1.1.0/SHA256SUMS.txt).
+Compare the output against [`releases/v1.3.0/SHA256SUMS.txt`](./releases/v1.3.0/SHA256SUMS.txt).
 
 ---
 

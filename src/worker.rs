@@ -1,6 +1,7 @@
 use crate::config::{
-    resolve_agent_toml_path, save_agent_toml, AgentTomlSettings, DEFAULT_AGENT_TOML_PATH,
-    DEFAULT_DAEMON_EXE_PATH, DEFAULT_TRAY_EXE_PATH, ITMS_DATA_DIR,
+    resolve_agent_toml_path, save_agent_toml, save_policy_toml, AgentTomlSettings,
+    PolicyTomlSettings, DEFAULT_AGENT_TOML_PATH, DEFAULT_DAEMON_EXE_PATH, DEFAULT_TRAY_EXE_PATH,
+    ITMS_DATA_DIR,
 };
 use crate::ipc::{send_pipe_request, AgentControlStatus, ControlRequest};
 use crate::logs::{collect_diagnostics, read_latest_logs, DiagnosticsInfo, LogsSnapshot};
@@ -68,6 +69,10 @@ pub enum TaskResult {
         tray: TrayStatus,
     },
     SettingsSaved {
+        ok: bool,
+        message: String,
+    },
+    PolicySaved {
         ok: bool,
         message: String,
     },
@@ -881,6 +886,57 @@ pub fn spawn_save_settings_and_restart(
                     ok: true,
                     message: format!(
                         "agent.toml saved to {} (service started locally).",
+                        toml_path.display()
+                    ),
+                }
+            }
+        }
+    });
+}
+
+pub fn spawn_save_policy_and_restart(
+    ctx: egui::Context,
+    tx: Sender<TaskResult>,
+    policy: PolicyTomlSettings,
+    password: String,
+) {
+    spawn_bg(ctx, tx, move || {
+        let exe_opt = detect_install_exe_from_scm();
+        let toml_path = resolve_agent_toml_path(exe_opt.as_deref());
+
+        if let Err(e) = save_policy_toml(&toml_path, &policy) {
+            return TaskResult::PolicySaved {
+                ok: false,
+                message: e,
+            };
+        }
+
+        let req = ControlRequest {
+            action: "restart".to_string(),
+            password,
+        };
+        match send_pipe_request(&req) {
+            Ok(resp) if resp.ok => TaskResult::PolicySaved {
+                ok: true,
+                message: format!(
+                    "Policy saved to {} & service restart scheduled.",
+                    toml_path.display()
+                ),
+            },
+            Ok(resp) => TaskResult::PolicySaved {
+                ok: false,
+                message: format!(
+                    "Policy saved to {}, but IPC restart was rejected: {}",
+                    toml_path.display(),
+                    resp.message
+                ),
+            },
+            Err(_) => {
+                let _ = start_service_local();
+                TaskResult::PolicySaved {
+                    ok: true,
+                    message: format!(
+                        "Policy saved to {} (service started locally).",
                         toml_path.display()
                     ),
                 }

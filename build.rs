@@ -26,7 +26,7 @@ fn main() {
         res.set_manifest(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.1.0.0" processorArchitecture="*" name="Naficore.Nafistack.AgentControl" type="win32"/>
+  <assemblyIdentity version="1.3.0.0" processorArchitecture="*" name="Naficore.Nafistack.AgentControl" type="win32"/>
   <description>Nafistack Agent Control — All-in-One IT Operations Tool (Administrator)</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
@@ -51,8 +51,8 @@ fn main() {
         );
         res.set("CompanyName", "Naficore");
         res.set("LegalCopyright", "Copyright (c) Naficore");
-        res.set("ProductVersion", "1.1.0");
-        res.set("FileVersion", "1.1.0");
+        res.set("ProductVersion", "1.3.0");
+        res.set("FileVersion", "1.3.0");
 
         if let Err(e) = res.compile() {
             panic!("Failed to compile Windows UAC resource manifest: {}", e);

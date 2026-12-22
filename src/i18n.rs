@@ -106,6 +106,7 @@ pub enum TextKey {
     // Mode B — Tabs
     TabControl,
     TabSettings,
+    TabPolicy,
     TabLogs,
 
     // Mode B — Tab 1 (Control & Status)
@@ -158,6 +159,36 @@ pub enum TextKey {
     LogLevelLabel,
     SaveAndRestartBtn,
 
+    // Mode B — Tab 4 (Policy)
+    PolicyBrowserGroupTitle,
+    PolicyEnforceBrowserLabel,
+    PolicyEnforceBrowserHint,
+    PolicyBlockIncognitoLabel,
+    PolicyBlockGuestModeLabel,
+    PolicyBlockDeleteHistoryLabel,
+    PolicyBlockDohLabel,
+    PolicyBlockExtensionsLabel,
+    PolicyHistoryIntervalLabel,
+    PolicyWuGroupTitle,
+    PolicyWuGroupHint,
+    PolicyWuModeDefaultLabel,
+    PolicyWuModeDefaultHint,
+    PolicyWuModeManualLabel,
+    PolicyWuModeManualHint,
+    PolicyWuModeFullBlockLabel,
+    PolicyWuModeFullBlockHint,
+    PolicyWuBlockDriverLabel,
+    PolicyWuBlockDriverHint,
+    PolicyLockdownGroupTitle,
+    PolicyEnforceLockdownLabel,
+    PolicyEnforceLockdownHint,
+    PolicyBlockedExesLabel,
+    PolicyBlockedExesHint,
+    PolicyResetDefaultBtn,
+    PolicyResetDefaultMsg,
+    PolicyReloadedMsg,
+    PolicyBrowserRestartNote,
+
     // Mode B — Tab 3 (Logs & Diagnostics)
     DiagSqliteLabel,
     DiagSecurityCacheLabel,
@@ -187,6 +218,7 @@ pub enum TextKey {
     BusyInstallingTray,
     BusyStartingTray,
     BusySavingSettings,
+    BusySavingPolicy,
     BusyLoadingLogs,
 }
 
@@ -224,6 +256,7 @@ impl TextKey {
         TextKey::LoginPasswordEmpty,
         TextKey::TabControl,
         TextKey::TabSettings,
+        TextKey::TabPolicy,
         TextKey::TabLogs,
         TextKey::StatusCardTitle,
         TextKey::OfflineMaintenanceTag,
@@ -270,6 +303,34 @@ impl TextKey {
         TextKey::FlusherIntervalLabel,
         TextKey::LogLevelLabel,
         TextKey::SaveAndRestartBtn,
+        TextKey::PolicyBrowserGroupTitle,
+        TextKey::PolicyEnforceBrowserLabel,
+        TextKey::PolicyEnforceBrowserHint,
+        TextKey::PolicyBlockIncognitoLabel,
+        TextKey::PolicyBlockGuestModeLabel,
+        TextKey::PolicyBlockDeleteHistoryLabel,
+        TextKey::PolicyBlockDohLabel,
+        TextKey::PolicyBlockExtensionsLabel,
+        TextKey::PolicyHistoryIntervalLabel,
+        TextKey::PolicyWuGroupTitle,
+        TextKey::PolicyWuGroupHint,
+        TextKey::PolicyWuModeDefaultLabel,
+        TextKey::PolicyWuModeDefaultHint,
+        TextKey::PolicyWuModeManualLabel,
+        TextKey::PolicyWuModeManualHint,
+        TextKey::PolicyWuModeFullBlockLabel,
+        TextKey::PolicyWuModeFullBlockHint,
+        TextKey::PolicyWuBlockDriverLabel,
+        TextKey::PolicyWuBlockDriverHint,
+        TextKey::PolicyLockdownGroupTitle,
+        TextKey::PolicyEnforceLockdownLabel,
+        TextKey::PolicyEnforceLockdownHint,
+        TextKey::PolicyBlockedExesLabel,
+        TextKey::PolicyBlockedExesHint,
+        TextKey::PolicyResetDefaultBtn,
+        TextKey::PolicyResetDefaultMsg,
+        TextKey::PolicyReloadedMsg,
+        TextKey::PolicyBrowserRestartNote,
         TextKey::DiagSqliteLabel,
         TextKey::DiagSecurityCacheLabel,
         TextKey::DiagMaintenanceLockLabel,
@@ -296,6 +357,7 @@ impl TextKey {
         TextKey::BusyInstallingTray,
         TextKey::BusyStartingTray,
         TextKey::BusySavingSettings,
+        TextKey::BusySavingPolicy,
         TextKey::BusyLoadingLogs,
     ];
 }
@@ -312,8 +374,8 @@ pub fn t(lang: Lang, key: TextKey) -> &'static str {
         (Lang::Id, TextKey::LogoutBtn) => "🔒 Keluar",
         (Lang::En, TextKey::LogoutBtn) => "🔒 Logout",
 
-        (Lang::Id, TextKey::FooterPoweredBy) => "Powered by Naficore • Nafistack ITMS v1.1.0",
-        (Lang::En, TextKey::FooterPoweredBy) => "Powered by Naficore • Nafistack ITMS v1.1.0",
+        (Lang::Id, TextKey::FooterPoweredBy) => "Powered by Naficore • Nafistack ITMS v1.3.0",
+        (Lang::En, TextKey::FooterPoweredBy) => "Powered by Naficore • Nafistack ITMS v1.3.0",
 
         // Mode A
         (Lang::Id, TextKey::ModeATitle) => "Mode A — Wizard Instalasi Baru",
@@ -424,6 +486,9 @@ pub fn t(lang: Lang, key: TextKey) -> &'static str {
 
         (Lang::Id, TextKey::TabSettings) => "⚙ Pengaturan",
         (Lang::En, TextKey::TabSettings) => "⚙ Settings",
+
+        (Lang::Id, TextKey::TabPolicy) => "🛡 Kebijakan",
+        (Lang::En, TextKey::TabPolicy) => "🛡 Policy",
 
         (Lang::Id, TextKey::TabLogs) => "📜 Log & Diagnostik",
         (Lang::En, TextKey::TabLogs) => "📜 Logs & Diagnostics",
@@ -577,6 +642,183 @@ pub fn t(lang: Lang, key: TextKey) -> &'static str {
         (Lang::Id, TextKey::SaveAndRestartBtn) => "💾 Simpan & Restart Layanan",
         (Lang::En, TextKey::SaveAndRestartBtn) => "💾 Save & Restart Service",
 
+        // Mode B — Tab 4 (Policy)
+        (Lang::Id, TextKey::PolicyBrowserGroupTitle) => {
+            "🌐 Kebijakan Browser Enterprise (Chrome, Edge, Firefox)"
+        }
+        (Lang::En, TextKey::PolicyBrowserGroupTitle) => {
+            "🌐 Enterprise Browser Policy (Chrome, Edge, Firefox)"
+        }
+
+        (Lang::Id, TextKey::PolicyEnforceBrowserLabel) => {
+            "Terapkan Kebijakan Browser (enforce_browser_policy)"
+        }
+        (Lang::En, TextKey::PolicyEnforceBrowserLabel) => {
+            "Enforce Browser Policy (enforce_browser_policy)"
+        }
+
+        (Lang::Id, TextKey::PolicyEnforceBrowserHint) => {
+            "Sakelar utama untuk kebijakan HKLM browser. Matikan sub-aturan tertentu (mis. Incognito) untuk pengecualian user."
+        }
+        (Lang::En, TextKey::PolicyEnforceBrowserHint) => {
+            "Master switch for HKLM browser policies. Uncheck specific sub-rules (e.g. Incognito) to grant user exceptions."
+        }
+
+        (Lang::Id, TextKey::PolicyBlockIncognitoLabel) => {
+            "Blokir Mode Incognito / InPrivate / Private Browsing (block_incognito)"
+        }
+        (Lang::En, TextKey::PolicyBlockIncognitoLabel) => {
+            "Block Incognito / InPrivate / Private Browsing (block_incognito)"
+        }
+
+        (Lang::Id, TextKey::PolicyBlockGuestModeLabel) => {
+            "Blokir Guest Mode Browser (block_guest_mode)"
+        }
+        (Lang::En, TextKey::PolicyBlockGuestModeLabel) => {
+            "Block Browser Guest Mode (block_guest_mode)"
+        }
+
+        (Lang::Id, TextKey::PolicyBlockDeleteHistoryLabel) => {
+            "Blokir Hapus Riwayat Browser (block_delete_history)"
+        }
+        (Lang::En, TextKey::PolicyBlockDeleteHistoryLabel) => {
+            "Block Deleting Browser History (block_delete_history)"
+        }
+
+        (Lang::Id, TextKey::PolicyBlockDohLabel) => {
+            "Blokir DNS-over-HTTPS / DoH (block_dns_over_https)"
+        }
+        (Lang::En, TextKey::PolicyBlockDohLabel) => {
+            "Block DNS-over-HTTPS / DoH (block_dns_over_https)"
+        }
+
+        (Lang::Id, TextKey::PolicyBlockExtensionsLabel) => {
+            "Blokir Instalasi Ekstensi Browser (block_browser_extensions)"
+        }
+        (Lang::En, TextKey::PolicyBlockExtensionsLabel) => {
+            "Block Browser Extensions Installation (block_browser_extensions)"
+        }
+
+        (Lang::Id, TextKey::PolicyHistoryIntervalLabel) => {
+            "Interval Pengambilan Riwayat Browser (detik):"
+        }
+        (Lang::En, TextKey::PolicyHistoryIntervalLabel) => {
+            "Browser History Collection Interval (sec):"
+        }
+
+        (Lang::Id, TextKey::PolicyWuGroupTitle) => {
+            "🔄 Kontrol Windows Update (Mode Sledgehammer / WUMT)"
+        }
+        (Lang::En, TextKey::PolicyWuGroupTitle) => {
+            "🔄 Windows Update Control (Sledgehammer / WUMT Mode)"
+        }
+
+        (Lang::Id, TextKey::PolicyWuGroupHint) => {
+            "Pilih kebijakan Windows Update endpoint. Penerapan Registry & Service ditangani otomatis oleh ITMSAgentService."
+        }
+        (Lang::En, TextKey::PolicyWuGroupHint) => {
+            "Select the endpoint Windows Update policy. Registry & Service enforcement is handled automatically by ITMSAgentService."
+        }
+
+        (Lang::Id, TextKey::PolicyWuModeDefaultLabel) => "OS Default (default)",
+        (Lang::En, TextKey::PolicyWuModeDefaultLabel) => "OS Default (default)",
+
+        (Lang::Id, TextKey::PolicyWuModeDefaultHint) => {
+            "Biarkan perilaku Windows Update bawaan OS tanpa intervensi."
+        }
+        (Lang::En, TextKey::PolicyWuModeDefaultHint) => {
+            "Keep native OS Windows Update behavior with no intervention."
+        }
+
+        (Lang::Id, TextKey::PolicyWuModeManualLabel) => "Managed Manual (WUMT) (managed_manual)",
+        (Lang::En, TextKey::PolicyWuModeManualLabel) => "Managed Manual (WUMT) (managed_manual)",
+
+        (Lang::Id, TextKey::PolicyWuModeManualHint) => {
+            "Blokir auto-download/reboot tak terduga; update tetap bisa diunduh manual via WUMT atau Settings."
+        }
+        (Lang::En, TextKey::PolicyWuModeManualHint) => {
+            "Prevent unexpected auto-downloads/reboots; updates remain manually installable via WUMT or Settings."
+        }
+
+        (Lang::Id, TextKey::PolicyWuModeFullBlockLabel) => "Full Block (full_block)",
+        (Lang::En, TextKey::PolicyWuModeFullBlockLabel) => "Full Block (full_block)",
+
+        (Lang::Id, TextKey::PolicyWuModeFullBlockHint) => {
+            "Blokir penuh Windows Update (service & kebijakan) untuk endpoint produksi/kiosk terkunci."
+        }
+        (Lang::En, TextKey::PolicyWuModeFullBlockHint) => {
+            "Fully block Windows Update (service & policies) for locked production/kiosk endpoints."
+        }
+
+        (Lang::Id, TextKey::PolicyWuBlockDriverLabel) => {
+            "Blokir Update Driver Otomatis (block_driver_updates)"
+        }
+        (Lang::En, TextKey::PolicyWuBlockDriverLabel) => {
+            "Block Driver Updates (block_driver_updates)"
+        }
+
+        (Lang::Id, TextKey::PolicyWuBlockDriverHint) => {
+            "Cegah Windows Update menimpa driver perangkat keras secara otomatis."
+        }
+        (Lang::En, TextKey::PolicyWuBlockDriverHint) => {
+            "Prevent Windows Update from automatically overwriting hardware drivers."
+        }
+
+        (Lang::Id, TextKey::PolicyLockdownGroupTitle) => {
+            "🔒 Lockdown OS & Aplikasi Portable (Per-User HKU)"
+        }
+        (Lang::En, TextKey::PolicyLockdownGroupTitle) => {
+            "🔒 OS & Portable App Lockdown (Per-User HKU)"
+        }
+
+        (Lang::Id, TextKey::PolicyEnforceLockdownLabel) => {
+            "Aktifkan Lockdown User (enforce_user_lockdown)"
+        }
+        (Lang::En, TextKey::PolicyEnforceLockdownLabel) => {
+            "Enable User Lockdown (enforce_user_lockdown)"
+        }
+
+        (Lang::Id, TextKey::PolicyEnforceLockdownHint) => {
+            "Memblokir Registry Editor, CMD interaktif (script .bat sistem tetap berjalan), dan daftar .exe portable di bawah."
+        }
+        (Lang::En, TextKey::PolicyEnforceLockdownHint) => {
+            "Blocks Registry Editor, interactive CMD (system .bat scripts remain allowed), and the portable .exe list below."
+        }
+
+        (Lang::Id, TextKey::PolicyBlockedExesLabel) => {
+            "Daftar Aplikasi Portable Diblokir (blocked_portable_exes):"
+        }
+        (Lang::En, TextKey::PolicyBlockedExesLabel) => {
+            "Blocked Portable Executables (blocked_portable_exes):"
+        }
+
+        (Lang::Id, TextKey::PolicyBlockedExesHint) => {
+            "Satu nama file .exe per baris atau dipisah koma (contoh: powershell.exe, tor.exe)."
+        }
+        (Lang::En, TextKey::PolicyBlockedExesHint) => {
+            "One .exe filename per line or comma-separated (e.g., powershell.exe, tor.exe)."
+        }
+
+        (Lang::Id, TextKey::PolicyResetDefaultBtn) => "↺ Reset Default",
+        (Lang::En, TextKey::PolicyResetDefaultBtn) => "↺ Reset Default",
+
+        (Lang::Id, TextKey::PolicyResetDefaultMsg) => {
+            "Kebijakan direset ke default (belum disimpan). Klik 'Simpan & Restart Layanan' untuk menerapkan."
+        }
+        (Lang::En, TextKey::PolicyResetDefaultMsg) => {
+            "Policy reset to defaults (unsaved). Click 'Save & Restart Service' to apply."
+        }
+
+        (Lang::Id, TextKey::PolicyReloadedMsg) => "Kebijakan dimuat ulang dari agent.toml.",
+        (Lang::En, TextKey::PolicyReloadedMsg) => "Policy reloaded from agent.toml.",
+
+        (Lang::Id, TextKey::PolicyBrowserRestartNote) => {
+            "Catatan: Perubahan kebijakan browser berlaku setelah user me-restart browser (Chrome/Edge/Firefox)."
+        }
+        (Lang::En, TextKey::PolicyBrowserRestartNote) => {
+            "Note: Browser policy changes take effect after the user restarts their browser (Chrome/Edge/Firefox)."
+        }
+
         // Mode B — Tab 3
         (Lang::Id, TextKey::DiagSqliteLabel) => "Buffer SQLite:",
         (Lang::En, TextKey::DiagSqliteLabel) => "SQLite Buffer:",
@@ -690,6 +932,13 @@ pub fn t(lang: Lang, key: TextKey) -> &'static str {
 
         (Lang::Id, TextKey::BusySavingSettings) => "Menyimpan agent.toml & me-restart layanan...",
         (Lang::En, TextKey::BusySavingSettings) => "Saving agent.toml & restarting service...",
+
+        (Lang::Id, TextKey::BusySavingPolicy) => {
+            "Menyimpan kebijakan [policy] ke agent.toml & me-restart layanan..."
+        }
+        (Lang::En, TextKey::BusySavingPolicy) => {
+            "Saving [policy] to agent.toml & restarting service..."
+        }
 
         (Lang::Id, TextKey::BusyLoadingLogs) => "Memuat log terbaru & diagnostik...",
         (Lang::En, TextKey::BusyLoadingLogs) => "Loading latest logs & diagnostics...",

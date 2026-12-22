@@ -1,7 +1,9 @@
 use crate::branding::{self, APP_VERSION, NAFISTACK_URL};
 use crate::config::{
-    extract_base_url, load_agent_toml, parse_setup_token, resolve_agent_toml_path,
-    AgentTomlSettings,
+    extract_base_url, format_blocked_exes_input, load_agent_toml, load_policy_toml,
+    normalize_windows_update_mode, parse_blocked_exes_input, parse_setup_token,
+    resolve_agent_toml_path, AgentTomlSettings, PolicyTomlSettings, WU_MODE_DEFAULT,
+    WU_MODE_FULL_BLOCK, WU_MODE_MANAGED_MANUAL,
 };
 use crate::i18n::{self, t, ControlPrefs, Lang, TextKey};
 use crate::ipc::AgentControlStatus;
@@ -14,8 +16,9 @@ use crate::system::{
 use crate::worker::{
     spawn_install_offline, spawn_install_online, spawn_install_rustdesk_contextual,
     spawn_install_tray_contextual, spawn_ipc_action, spawn_load_logs, spawn_login,
-    spawn_manual_update, spawn_ota_update, spawn_refresh_status, spawn_save_settings_and_restart,
-    spawn_start_tray_contextual, spawn_test_connection, TaskResult,
+    spawn_manual_update, spawn_ota_update, spawn_refresh_status, spawn_save_policy_and_restart,
+    spawn_save_settings_and_restart, spawn_start_tray_contextual, spawn_test_connection,
+    TaskResult,
 };
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -46,6 +49,7 @@ enum AppMode {
 enum AdminTab {
     Control,
     Settings,
+    Policy,
     Logs,
 }
 
@@ -94,6 +98,20 @@ pub struct ItmsControlApp {
     settings_flusher_interval: u64,
     settings_log_level: String,
 
+    // Mode B — Tab 4 (Policy) state
+    policy_loaded: bool,
+    policy_enforce_browser: bool,
+    policy_block_incognito: bool,
+    policy_block_guest_mode: bool,
+    policy_block_delete_history: bool,
+    policy_block_doh: bool,
+    policy_block_extensions: bool,
+    policy_history_interval: u64,
+    policy_windows_update_mode: String,
+    policy_block_driver_updates: bool,
+    policy_enforce_user_lockdown: bool,
+    policy_blocked_exes_text: String,
+
     // Mode B — Tab 3 (Logs & Diagnostics) state
     logs_loaded: bool,
     logs: LogsSnapshot,
@@ -134,6 +152,7 @@ impl ItmsControlApp {
             RustDeskStatus::default()
         };
         let tray = detect_tray_status();
+        let default_policy = PolicyTomlSettings::default();
 
         Self {
             lang,
@@ -171,6 +190,21 @@ impl ItmsControlApp {
             settings_show_key: false,
             settings_flusher_interval: 60,
             settings_log_level: "info".to_string(),
+
+            policy_loaded: false,
+            policy_enforce_browser: default_policy.enforce_browser_policy,
+            policy_block_incognito: default_policy.block_incognito,
+            policy_block_guest_mode: default_policy.block_guest_mode,
+            policy_block_delete_history: default_policy.block_delete_history,
+            policy_block_doh: default_policy.block_dns_over_https,
+            policy_block_extensions: default_policy.block_browser_extensions,
+            policy_history_interval: default_policy.browser_history_interval_secs,
+            policy_windows_update_mode: default_policy.windows_update_mode,
+            policy_block_driver_updates: default_policy.block_driver_updates,
+            policy_enforce_user_lockdown: default_policy.enforce_user_lockdown,
+            policy_blocked_exes_text: format_blocked_exes_input(
+                &default_policy.blocked_portable_exes,
+            ),
 
             logs_loaded: false,
             logs: LogsSnapshot::default(),
@@ -218,6 +252,36 @@ impl ItmsControlApp {
         }
     }
 
+    fn apply_policy_to_form(&mut self, cfg: PolicyTomlSettings) {
+        self.policy_enforce_browser = cfg.enforce_browser_policy;
+        self.policy_block_incognito = cfg.block_incognito;
+        self.policy_block_guest_mode = cfg.block_guest_mode;
+        self.policy_block_delete_history = cfg.block_delete_history;
+        self.policy_block_doh = cfg.block_dns_over_https;
+        self.policy_block_extensions = cfg.block_browser_extensions;
+        self.policy_history_interval = cfg.browser_history_interval_secs.clamp(10, 86_400);
+        self.policy_windows_update_mode =
+            normalize_windows_update_mode(&cfg.windows_update_mode).to_string();
+        self.policy_block_driver_updates = cfg.block_driver_updates;
+        self.policy_enforce_user_lockdown = cfg.enforce_user_lockdown;
+        self.policy_blocked_exes_text = format_blocked_exes_input(&cfg.blocked_portable_exes);
+    }
+
+    fn load_policy_from_disk(&mut self) {
+        let exe_opt = detect_install_exe_from_scm();
+        let toml_path = resolve_agent_toml_path(exe_opt.as_deref());
+        match load_policy_toml(&toml_path) {
+            Ok(cfg) => {
+                self.apply_policy_to_form(cfg);
+                self.policy_loaded = true;
+            }
+            Err(e) => {
+                self.policy_loaded = true;
+                self.set_feedback(false, e);
+            }
+        }
+    }
+
     fn poll_worker_results(&mut self) {
         while let Ok(res) = self.rx.try_recv() {
             self.busy_label = None;
@@ -238,6 +302,7 @@ impl ItmsControlApp {
                         self.rustdesk = detect_rustdesk_status();
                         self.tray = detect_tray_status();
                         self.settings_loaded = false;
+                        self.policy_loaded = false;
                         self.logs_loaded = false;
                     }
                 }
@@ -323,6 +388,9 @@ impl ItmsControlApp {
                     self.set_feedback(ok, message);
                 }
                 TaskResult::SettingsSaved { ok, message } => {
+                    self.set_feedback(ok, message);
+                }
+                TaskResult::PolicySaved { ok, message } => {
                     self.set_feedback(ok, message);
                 }
                 TaskResult::LogsLoaded { logs, diag } => {
@@ -729,6 +797,7 @@ impl ItmsControlApp {
             let tabs = [
                 (AdminTab::Control, t(self.lang, TextKey::TabControl)),
                 (AdminTab::Settings, t(self.lang, TextKey::TabSettings)),
+                (AdminTab::Policy, t(self.lang, TextKey::TabPolicy)),
                 (AdminTab::Logs, t(self.lang, TextKey::TabLogs)),
             ];
             for (tab, label) in tabs {
@@ -745,12 +814,15 @@ impl ItmsControlApp {
                     if active { COLOR_NAVY } else { COLOR_SLATE_200 },
                 ))
                 .corner_radius(CornerRadius::same(6))
-                .min_size(Vec2::new(130.0, 30.0));
+                .min_size(Vec2::new(112.0, 30.0));
 
                 if ui.add(btn).clicked() {
                     self.active_tab = tab;
                     if tab == AdminTab::Settings && !self.settings_loaded {
                         self.load_settings_from_disk();
+                    }
+                    if tab == AdminTab::Policy && !self.policy_loaded {
+                        self.load_policy_from_disk();
                     }
                     if tab == AdminTab::Logs && !self.logs_loaded && !busy {
                         self.busy_label = Some(t(self.lang, TextKey::BusyLoadingLogs).to_string());
@@ -765,6 +837,7 @@ impl ItmsControlApp {
         match self.active_tab {
             AdminTab::Control => self.render_tab_control(ctx, ui),
             AdminTab::Settings => self.render_tab_settings(ctx, ui),
+            AdminTab::Policy => self.render_tab_policy(ctx, ui),
             AdminTab::Logs => self.render_tab_logs(ctx, ui),
         }
     }
@@ -1426,6 +1499,283 @@ impl ItmsControlApp {
                 }
             });
         });
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 4: POLICY ([policy] — ENDPOINT RULES)
+    // -------------------------------------------------------------------------
+    fn render_tab_policy(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let busy = self.is_busy();
+
+        // Card 1: Enterprise Browser Policy
+        card_frame().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(t(self.lang, TextKey::PolicyBrowserGroupTitle))
+                        .strong()
+                        .color(COLOR_NAVY),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(t(self.lang, TextKey::ReloadFileBtn)).small(),
+                        )
+                        .clicked()
+                    {
+                        self.load_policy_from_disk();
+                        self.set_feedback(true, t(self.lang, TextKey::PolicyReloadedMsg));
+                    }
+                });
+            });
+            ui.separator();
+
+            ui.add_enabled(
+                !busy,
+                egui::Checkbox::new(
+                    &mut self.policy_enforce_browser,
+                    RichText::new(t(self.lang, TextKey::PolicyEnforceBrowserLabel)).strong(),
+                ),
+            );
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyEnforceBrowserHint))
+                    .small()
+                    .color(COLOR_SLATE_500),
+            );
+            ui.add_space(6.0);
+
+            let sub_enabled = !busy && self.policy_enforce_browser;
+            ui.indent("browser_policy_subrules", |ui| {
+                ui.add_enabled(
+                    sub_enabled,
+                    egui::Checkbox::new(
+                        &mut self.policy_block_incognito,
+                        t(self.lang, TextKey::PolicyBlockIncognitoLabel),
+                    ),
+                );
+                ui.add_enabled(
+                    sub_enabled,
+                    egui::Checkbox::new(
+                        &mut self.policy_block_guest_mode,
+                        t(self.lang, TextKey::PolicyBlockGuestModeLabel),
+                    ),
+                );
+                ui.add_enabled(
+                    sub_enabled,
+                    egui::Checkbox::new(
+                        &mut self.policy_block_delete_history,
+                        t(self.lang, TextKey::PolicyBlockDeleteHistoryLabel),
+                    ),
+                );
+                ui.add_enabled(
+                    sub_enabled,
+                    egui::Checkbox::new(
+                        &mut self.policy_block_doh,
+                        t(self.lang, TextKey::PolicyBlockDohLabel),
+                    ),
+                );
+                ui.add_enabled(
+                    sub_enabled,
+                    egui::Checkbox::new(
+                        &mut self.policy_block_extensions,
+                        t(self.lang, TextKey::PolicyBlockExtensionsLabel),
+                    ),
+                );
+            });
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(t(self.lang, TextKey::PolicyHistoryIntervalLabel));
+                ui.add_enabled(
+                    !busy,
+                    egui::DragValue::new(&mut self.policy_history_interval)
+                        .range(10..=86_400)
+                        .suffix(" s"),
+                );
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // Card 2: Windows Update Control (Sledgehammer / WUMT Mode)
+        card_frame().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyWuGroupTitle))
+                    .strong()
+                    .color(COLOR_NAVY),
+            );
+            ui.separator();
+
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyWuGroupHint))
+                    .small()
+                    .color(COLOR_SLATE_500),
+            );
+            ui.add_space(6.0);
+
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.radio_value(
+                    &mut self.policy_windows_update_mode,
+                    WU_MODE_DEFAULT.to_string(),
+                    RichText::new(t(self.lang, TextKey::PolicyWuModeDefaultLabel)).strong(),
+                );
+                ui.indent("wu_mode_default_hint", |ui| {
+                    ui.label(
+                        RichText::new(t(self.lang, TextKey::PolicyWuModeDefaultHint))
+                            .small()
+                            .color(COLOR_SLATE_500),
+                    );
+                });
+                ui.add_space(3.0);
+
+                ui.radio_value(
+                    &mut self.policy_windows_update_mode,
+                    WU_MODE_MANAGED_MANUAL.to_string(),
+                    RichText::new(t(self.lang, TextKey::PolicyWuModeManualLabel)).strong(),
+                );
+                ui.indent("wu_mode_manual_hint", |ui| {
+                    ui.label(
+                        RichText::new(t(self.lang, TextKey::PolicyWuModeManualHint))
+                            .small()
+                            .color(COLOR_SLATE_500),
+                    );
+                });
+                ui.add_space(3.0);
+
+                ui.radio_value(
+                    &mut self.policy_windows_update_mode,
+                    WU_MODE_FULL_BLOCK.to_string(),
+                    RichText::new(t(self.lang, TextKey::PolicyWuModeFullBlockLabel)).strong(),
+                );
+                ui.indent("wu_mode_full_block_hint", |ui| {
+                    ui.label(
+                        RichText::new(t(self.lang, TextKey::PolicyWuModeFullBlockHint))
+                            .small()
+                            .color(COLOR_SLATE_500),
+                    );
+                });
+            });
+
+            ui.add_space(8.0);
+            ui.add_enabled(
+                !busy,
+                egui::Checkbox::new(
+                    &mut self.policy_block_driver_updates,
+                    RichText::new(t(self.lang, TextKey::PolicyWuBlockDriverLabel)).strong(),
+                ),
+            );
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyWuBlockDriverHint))
+                    .small()
+                    .color(COLOR_SLATE_500),
+            );
+        });
+
+        ui.add_space(8.0);
+
+        // Card 3: OS & Portable App Lockdown
+        card_frame().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyLockdownGroupTitle))
+                    .strong()
+                    .color(COLOR_NAVY),
+            );
+            ui.separator();
+
+            ui.add_enabled(
+                !busy,
+                egui::Checkbox::new(
+                    &mut self.policy_enforce_user_lockdown,
+                    RichText::new(t(self.lang, TextKey::PolicyEnforceLockdownLabel)).strong(),
+                ),
+            );
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyEnforceLockdownHint))
+                    .small()
+                    .color(COLOR_SLATE_500),
+            );
+            ui.add_space(6.0);
+
+            ui.label(t(self.lang, TextKey::PolicyBlockedExesLabel));
+            ui.add_enabled(
+                !busy,
+                egui::TextEdit::multiline(&mut self.policy_blocked_exes_text)
+                    .desired_rows(3)
+                    .desired_width(ui.available_width())
+                    .font(egui::TextStyle::Monospace),
+            );
+            ui.label(
+                RichText::new(t(self.lang, TextKey::PolicyBlockedExesHint))
+                    .small()
+                    .color(COLOR_SLATE_500),
+            );
+        });
+
+        ui.add_space(8.0);
+
+        // Action Buttons
+        let btn_w = ((ui.available_width() - 10.0) / 2.0).max(180.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !busy,
+                    egui::Button::new(t(self.lang, TextKey::PolicyResetDefaultBtn))
+                        .min_size(Vec2::new(btn_w, 34.0)),
+                )
+                .clicked()
+            {
+                self.apply_policy_to_form(PolicyTomlSettings::default());
+                self.set_feedback(true, t(self.lang, TextKey::PolicyResetDefaultMsg));
+            }
+
+            let save_btn = egui::Button::new(
+                RichText::new(t(self.lang, TextKey::SaveAndRestartBtn))
+                    .strong()
+                    .color(Color32::WHITE),
+            )
+            .fill(if !busy { COLOR_EMERALD } else { COLOR_SLATE_400 })
+            .corner_radius(CornerRadius::same(6))
+            .min_size(Vec2::new(btn_w, 34.0));
+
+            if ui.add_enabled(!busy, save_btn).clicked() {
+                let new_policy = PolicyTomlSettings {
+                    enforce_browser_policy: self.policy_enforce_browser,
+                    block_incognito: self.policy_block_incognito,
+                    block_guest_mode: self.policy_block_guest_mode,
+                    block_delete_history: self.policy_block_delete_history,
+                    block_dns_over_https: self.policy_block_doh,
+                    block_browser_extensions: self.policy_block_extensions,
+                    browser_history_interval_secs: self.policy_history_interval,
+                    windows_update_mode: normalize_windows_update_mode(
+                        &self.policy_windows_update_mode,
+                    )
+                    .to_string(),
+                    block_driver_updates: self.policy_block_driver_updates,
+                    enforce_user_lockdown: self.policy_enforce_user_lockdown,
+                    blocked_portable_exes: parse_blocked_exes_input(
+                        &self.policy_blocked_exes_text,
+                    ),
+                };
+                self.busy_label = Some(t(self.lang, TextKey::BusySavingPolicy).to_string());
+                self.feedback_msg.clear();
+                spawn_save_policy_and_restart(
+                    ctx.clone(),
+                    self.tx.clone(),
+                    new_policy,
+                    self.active_password.clone(),
+                );
+            }
+        });
+
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(t(self.lang, TextKey::PolicyBrowserRestartNote))
+                .small()
+                .color(COLOR_SLATE_500),
+        );
     }
 
     // -------------------------------------------------------------------------
